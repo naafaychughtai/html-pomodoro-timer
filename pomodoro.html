@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomodoro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&family=Roboto+Mono:wght@400;600&family=Space+Mono:wght@400;700&display=swap">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  :root {
+    --bg: #000;
+    --fg: #fff;
+    --timer-font: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  }
+  body {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+    background: var(--bg);
+    color: var(--fg);
+    overflow: hidden;
+  }
+
+  .screen {
+    display: none;
+    height: 100vh;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.1rem;
+  }
+  .screen.active { display: flex; }
+  .hidden { display: none !important; }
+
+  /* ---- setup ---- */
+  #setup label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.5rem;
+    width: min(88vw, 24rem);
+    font-size: 0.95rem;
+  }
+  #setup input, #setup select {
+    font: inherit;
+    padding: 0.3rem 0.4rem;
+    background: #000;
+    color: #fff;
+    border: 1px solid #666;
+  }
+  #setup input[type="number"] { width: 4.5rem; text-align: right; }
+  #setup input[type="time"] { width: 8rem; }
+  #setup input[type="checkbox"] {
+    width: 1.05rem;
+    height: 1.05rem;
+    padding: 0;
+    accent-color: #fff;
+    cursor: pointer;
+  }
+  #setup input[type="color"] {
+    width: 4.5rem;
+    height: 1.85rem;
+    padding: 2px;
+    cursor: pointer;
+  }
+  #setup select { max-width: 12rem; }
+  #setup input:focus, #setup select:focus { outline: none; border-color: #fff; }
+  .total-row { display: flex; gap: 0.5rem; align-items: center; }
+  #preview { font-size: 0.85rem; color: #999; min-height: 1.2em; text-align: center; }
+  #startBtn {
+    font: inherit;
+    font-size: 1rem;
+    letter-spacing: 0.2em;
+    padding: 0.6rem 2.5rem;
+    background: #fff;
+    color: #000;
+    border: none;
+    cursor: pointer;
+    margin-top: 0.5rem;
+  }
+  #startBtn:disabled { background: #444; color: #888; cursor: default; }
+  #setupTitle { letter-spacing: 0.35em; font-size: 1.1rem; margin-bottom: 0.8rem; }
+  .hint { font-size: 0.75rem; color: #777; margin-top: 1.2rem; }
+
+  /* ---- timer ---- */
+  #timer { font-family: var(--timer-font); }
+  #phaseLabel {
+    font-size: clamp(0.7rem, 1.8vmin, 1.1rem);
+    letter-spacing: 0.4em;
+    opacity: 0.7;
+  }
+  #bigClock {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    font-size: min(23vw, 55vh);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  #bigClock.long { font-size: min(16vw, 50vh); }
+  #pausedTag {
+    font-size: clamp(0.7rem, 1.8vmin, 1.1rem);
+    letter-spacing: 0.4em;
+    visibility: hidden;
+    animation: blink 1.2s step-end infinite;
+  }
+  body.paused #pausedTag { visibility: visible; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+
+  .corner {
+    position: fixed;
+    bottom: 1rem;
+    font-family: var(--timer-font);
+    font-size: clamp(0.7rem, 1.8vmin, 1rem);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.6;
+  }
+  #totalRemaining { left: 1.2rem; }
+  #wallClock { right: 1.2rem; }
+</style>
+</head>
+<body>
+
+<div id="setup" class="screen active">
+  <div id="setupTitle">POMODORO</div>
+
+  <label>Work minutes <input id="workMin" type="number" min="1" max="600" value="25"></label>
+  <label>Rest minutes <input id="restMin" type="number" min="1" max="600" value="5"></label>
+  <label>Session length
+    <span class="total-row">
+      <input id="totalHr" type="number" min="0" max="24" value="2">h
+      <input id="totalMin" type="number" min="0" max="59" value="0">m
+    </span>
+  </label>
+
+  <label>Start at specific time <input id="schedOn" type="checkbox"></label>
+  <label id="schedRow" class="hidden">Start time <input id="startTime" type="time"></label>
+
+  <label>Timer font
+    <select id="fontSel">
+      <optgroup label="Local">
+        <option value="ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace" selected>System mono</option>
+        <option value="Consolas, monospace">Consolas</option>
+        <option value="'Courier New', Courier, monospace">Courier New</option>
+        <option value="monospace">monospace</option>
+        <option value="Arial, Helvetica, sans-serif">Arial</option>
+        <option value="Helvetica, Arial, sans-serif">Helvetica</option>
+        <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+      </optgroup>
+      <optgroup label="Google Fonts">
+        <option value="'JetBrains Mono', ui-monospace, monospace">JetBrains Mono</option>
+        <option value="'Roboto Mono', ui-monospace, monospace">Roboto Mono</option>
+        <option value="'Space Mono', ui-monospace, monospace">Space Mono</option>
+        <option value="'Inter', system-ui, sans-serif">Inter</option>
+      </optgroup>
+    </select>
+  </label>
+
+  <label>Work background <input id="workColor" type="color" value="#000000"></label>
+  <label>Rest background <input id="restColor" type="color" value="#ffffff"></label>
+
+  <div id="preview"></div>
+  <button id="startBtn">START</button>
+  <div class="hint">space — pause &nbsp;·&nbsp; esc — reset</div>
+</div>
+
+<div id="timer" class="screen">
+  <div id="phaseLabel"></div>
+  <div id="bigClock">25:00</div>
+  <div id="pausedTag">PAUSED</div>
+</div>
+
+<div id="totalRemaining" class="corner"></div>
+<div id="wallClock" class="corner"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const setupEl = $('setup'), timerEl = $('timer');
+  const bigClock = $('bigClock'), phaseLabel = $('phaseLabel');
+  const totalRemEl = $('totalRemaining'), wallClockEl = $('wallClock');
+
+  const READY_SEC = 10;
+
+  let audioCtx = null;
+  let phases = [];        // [{type:'work'|'rest', dur:seconds}]
+  let futureSum = [];     // futureSum[i] = total seconds in phases after index i
+  let phaseIndex = -1;    // -1 = pre-phase (scheduled countdown / get-ready)
+  let phaseEndsAt = 0;    // ms timestamp
+  let preEndsAt = 0;      // ms timestamp the pre-phase ends (= cycle 1 start)
+  let preLabel = 'GET READY';
+  let pausedRemainingMs = 0;
+  let paused = false;
+  let lastShownSec = null;
+  let tickHandle = null;
+  let state = 'setup';    // setup | running | done
+  let colors = { work: { bg: '#000000', fg: '#ffffff' }, rest: { bg: '#ffffff', fg: '#000000' } };
+
+  /* ---------- colors ---------- */
+
+  function luminance(hex) {
+    const chan = i => {
+      const v = parseInt(hex.substr(i, 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * chan(1) + 0.7152 * chan(3) + 0.0722 * chan(5);
+  }
+
+  // 0.179 is where contrast against white and against black are equal.
+  function readableFg(hex) {
+    return luminance(hex) > 0.179 ? '#000000' : '#ffffff';
+  }
+
+  function setTheme(bg, fg) {
+    const root = document.documentElement.style;
+    root.setProperty('--bg', bg);
+    root.setProperty('--fg', fg);
+  }
+
+  function readColors() {
+    const w = $('workColor').value, r = $('restColor').value;
+    colors = {
+      work: { bg: w, fg: readableFg(w) },
+      rest: { bg: r, fg: readableFg(r) }
+    };
+  }
+
+  function applyFont() {
+    document.documentElement.style.setProperty('--timer-font', $('fontSel').value);
+  }
+
+  /* ---------- phase computation ---------- */
+
+  function computePhases(workSec, restSec, totalSec) {
+    const list = [];
+    let acc = 0;
+    while (acc < totalSec) {
+      const w = Math.min(workSec, totalSec - acc);
+      list.push({ type: 'work', dur: w });
+      acc += w;
+      if (acc >= totalSec) break;
+      const r = Math.min(restSec, totalSec - acc);
+      list.push({ type: 'rest', dur: r });
+      acc += r;
+    }
+    return list;
+  }
+
+  function nextOccurrence(hhmm) {
+    const [h, m] = hhmm.split(':').map(Number);
+    const t = new Date();
+    t.setHours(h, m, 0, 0);
+    if (t.getTime() - Date.now() < 1000) t.setDate(t.getDate() + 1);
+    return t;
+  }
+
+  function readInputs() {
+    const work = parseInt($('workMin').value, 10);
+    const rest = parseInt($('restMin').value, 10);
+    const hr = parseInt($('totalHr').value, 10) || 0;
+    const mn = parseInt($('totalMin').value, 10) || 0;
+    const total = hr * 3600 + mn * 60;
+
+    if (!(work >= 1) || !(rest >= 1)) return { error: 'work and rest must be at least 1 minute' };
+    if (total < 60) return { error: 'session must be at least 1 minute' };
+
+    let startAt = null;
+    if ($('schedOn').checked) {
+      const v = $('startTime').value;
+      if (!/^\d{1,2}:\d{2}/.test(v)) return { error: 'pick a start time' };
+      startAt = nextOccurrence(v);
+    }
+    return { workSec: work * 60, restSec: rest * 60, totalSec: total, startAt };
+  }
+
+  function timeLabel(d) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function updatePreview() {
+    const cfg = readInputs();
+    const startBtn = $('startBtn');
+    if (cfg.error) {
+      $('preview').textContent = cfg.error;
+      startBtn.disabled = true;
+      return;
+    }
+    const list = computePhases(cfg.workSec, cfg.restSec, cfg.totalSec);
+    const cycles = list.filter(p => p.type === 'work').length;
+    const last = list[list.length - 1];
+    const full = last.type === 'work' ? cfg.workSec : cfg.restSec;
+
+    let txt = cycles + ' work cycle' + (cycles === 1 ? '' : 's');
+    if (last.dur < full) txt += ' · final ' + last.type + ' truncated to ' + fmt(last.dur);
+    if (cfg.startAt) {
+      const tomorrow = cfg.startAt.getDate() !== new Date().getDate();
+      txt += ' · starts ' + timeLabel(cfg.startAt) + (tomorrow ? ' tomorrow' : '');
+    }
+    $('preview').textContent = txt;
+    startBtn.disabled = false;
+  }
+
+  /* ---------- formatting ---------- */
+
+  function fmt(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+  }
+
+  /* ---------- audio ---------- */
+
+  function click() {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'square';
+    o.frequency.value = 1100;
+    g.gain.setValueAtTime(0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t);
+    o.stop(t + 0.06);
+  }
+
+  function ring() {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    [[880, 0.14], [1318.5, 0.07]].forEach(([freq, vol]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t);
+      o.stop(t + 1.3);
+    });
+  }
+
+  /* ---------- timer core ---------- */
+
+  function currentPhase() {
+    return phaseIndex === -1 ? { type: 'ready' } : phases[phaseIndex];
+  }
+
+  function startPhase() {
+    const p = currentPhase();
+    phaseEndsAt = phaseIndex === -1 ? preEndsAt : Date.now() + p.dur * 1000;
+    lastShownSec = null;
+    applyPhaseStyle(p);
+  }
+
+  function applyPhaseStyle(p) {
+    const c = p.type === 'rest' ? colors.rest : colors.work;
+    setTheme(c.bg, c.fg);
+    if (p.type === 'ready') {
+      phaseLabel.textContent = preLabel;
+    } else {
+      const cycle = phases.slice(0, phaseIndex + 1).filter(q => q.type === 'work').length;
+      const cycles = phases.filter(q => q.type === 'work').length;
+      phaseLabel.textContent = p.type.toUpperCase() + ' · ' + cycle + ' / ' + cycles;
+    }
+  }
+
+  function advance() {
+    ring();
+    phaseIndex++;
+    if (phaseIndex >= phases.length) {
+      finish();
+    } else {
+      startPhase();
+    }
+  }
+
+  function finish() {
+    state = 'done';
+    stopTick();
+    document.body.classList.remove('paused');
+    setTheme(colors.work.bg, colors.work.fg);
+    phaseLabel.textContent = 'SESSION COMPLETE';
+    bigClock.classList.remove('long');
+    bigClock.textContent = 'DONE';
+    totalRemEl.textContent = '';
+  }
+
+  function tick() {
+    if (paused || state !== 'running') return;
+    const remMs = phaseEndsAt - Date.now();
+    const remSec = Math.max(0, Math.ceil(remMs / 1000));
+    if (remSec !== lastShownSec) {
+      lastShownSec = remSec;
+      renderClock(remSec);
+      if (remSec > 0 && remSec <= READY_SEC) click();
+    }
+    if (remMs <= 0) advance();
+  }
+
+  function renderClock(remSec) {
+    const txt = fmt(remSec);
+    bigClock.classList.toggle('long', txt.length > 5);
+    bigClock.textContent = txt;
+
+    // The tail of a scheduled countdown doubles as the get-ready window.
+    if (phaseIndex === -1 && remSec <= READY_SEC) phaseLabel.textContent = 'GET READY';
+
+    const future = phaseIndex === -1 ? futureSum[-1] : futureSum[phaseIndex];
+    const totalRem = phaseIndex === -1 ? future : future + remSec;
+    totalRemEl.textContent = 'session ' + fmt(totalRem);
+  }
+
+  function stopTick() {
+    if (tickHandle) { clearInterval(tickHandle); tickHandle = null; }
+  }
+
+  /* ---------- wall clock ---------- */
+
+  function updateWallClock() {
+    wallClockEl.textContent = new Date().toLocaleTimeString();
+  }
+  setInterval(updateWallClock, 1000);
+  updateWallClock();
+
+  /* ---------- controls ---------- */
+
+  function start() {
+    const cfg = readInputs();
+    if (cfg.error) return;
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    readColors();
+    applyFont();
+
+    phases = computePhases(cfg.workSec, cfg.restSec, cfg.totalSec);
+    futureSum = [];
+    let acc = 0;
+    for (let i = phases.length - 1; i >= 0; i--) {
+      futureSum[i] = acc;
+      acc += phases[i].dur;
+    }
+    futureSum[-1] = acc; // total session seconds, shown during the pre-phase
+
+    if (cfg.startAt) {
+      preEndsAt = cfg.startAt.getTime();
+      preLabel = 'STARTING ' + timeLabel(cfg.startAt);
+    } else {
+      preEndsAt = Date.now() + READY_SEC * 1000;
+      preLabel = 'GET READY';
+    }
+
+    phaseIndex = -1;
+    paused = false;
+    state = 'running';
+    setupEl.classList.remove('active');
+    timerEl.classList.add('active');
+    startPhase();
+    stopTick();
+    tickHandle = setInterval(tick, 100);
+    tick();
+  }
+
+  function togglePause() {
+    if (state !== 'running') return;
+    paused = !paused;
+    document.body.classList.toggle('paused', paused);
+    if (paused) {
+      pausedRemainingMs = Math.max(0, phaseEndsAt - Date.now());
+    } else {
+      phaseEndsAt = Date.now() + pausedRemainingMs;
+    }
+  }
+
+  function reset() {
+    stopTick();
+    state = 'setup';
+    paused = false;
+    document.body.classList.remove('paused');
+    setTheme('#000', '#fff');
+    timerEl.classList.remove('active');
+    setupEl.classList.add('active');
+    totalRemEl.textContent = '';
+    updatePreview();
+  }
+
+  /* ---------- events ---------- */
+
+  $('startBtn').addEventListener('click', start);
+  ['workMin', 'restMin', 'totalHr', 'totalMin', 'startTime'].forEach(id =>
+    $(id).addEventListener('input', updatePreview));
+
+  $('schedOn').addEventListener('change', () => {
+    $('schedRow').classList.toggle('hidden', !$('schedOn').checked);
+    updatePreview();
+  });
+
+  $('fontSel').addEventListener('change', applyFont);
+
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && state === 'running') {
+      e.preventDefault();
+      togglePause();
+    } else if (e.key === 'Escape') {
+      reset();
+    }
+  });
+
+  applyFont();
+  updatePreview();
+})();
+</script>
+</body>
+</html>
