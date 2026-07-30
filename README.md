@@ -1,7 +1,9 @@
 # html-pomodoro-timer
 
 A single-file Pomodoro timer. No build step, no dependencies, no external assets —
-open `pomodoro.html` in a browser and it runs.
+open `index.html` in a browser and it runs.
+
+**Live:** https://naafaychughtai.github.io/html-pomodoro-timer/
 
 ## Usage
 
